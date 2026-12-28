@@ -1,0 +1,20 @@
+{
+  "name": "trance-ticket-cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-runtime-dependency CLI for the trance /ticket playbook.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test src/parser.test.ts src/lifecycle.test.ts",
+    "test:all": "node --test \"src/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "smoke": "node src/cli.ts --help"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

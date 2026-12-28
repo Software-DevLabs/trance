@@ -1,0 +1,4 @@
+node_modules/
+.trance/
+*.tsbuildinfo
+.DS_Store
