@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fixReport, normalizeStatus, validateReport, type ValidateContext } from "./parser.ts";
+import { compileShortReport, fixReport, isShortReport, normalizeStatus, validateReport, type ValidateContext } from "./parser.ts";
 import type { DoneWhenCheck } from "./types.ts";
 
 const CHECKS: readonly DoneWhenCheck[] = [
@@ -351,4 +351,44 @@ test("R050: one enormous single line and an over-long envelope warn by chars, no
     wideResult.diagnostics.some((d) => d.code === "R050" && d.message.includes("chars (cap 2000)")),
     `expected envelope-chars R050, got ${JSON.stringify(wideResult.diagnostics)}`,
   );
+});
+
+test("short worker report compiles to the full owner form from frozen ticket data", () => {
+  const ctx = {
+    ticketId: "T-12",
+    title: "login form validation",
+    spec: 'docs/PRD.md — section "Auth"',
+    startHere: ["src/auth/", "tests/auth/"],
+    checks: CHECKS,
+  };
+  const short = [
+    "# T-12 — login form validation",
+    "Status: Completed",
+    "Issues:",
+    "- none",
+    "Fix: wired validateEmail regex and tests",
+    "log: see comp-tickets/logs/T-12.log",
+    "",
+  ].join("\n");
+  assert.ok(isShortReport(short), "short form detected");
+  assert.equal(isShortReport(goodReport()), false, "full form is not short");
+
+  const compiled = compileShortReport(short, ctx);
+  assert.ok(compiled !== null, "compiled output produced");
+  const result = validateReport(compiled, CTX);
+  assert.equal(result.errorCount, 0, `compiled form must validate: ${JSON.stringify(result.diagnostics)}`);
+  assert.match(compiled, /Spec: docs\/PRD\.md — section "Auth"/);
+  assert.match(compiled, /Commands: pnpm test tests\/auth\/login\.test\.ts/);
+  assert.match(compiled, /- \[x\] pnpm test tests\/auth\/login\.test\.ts/);
+  assert.match(compiled, /- \[x\] invalid email shows the error message/);
+  assert.match(compiled, /Fix :\nwired validateEmail regex and tests/);
+
+  // Needs-review: only ids on the Done: line are checked.
+  const needsReview = compileShortReport(`${short.replace("Completed", "Needs-review")}Done: c1\n`, ctx);
+  assert.ok(needsReview !== null);
+  assert.match(needsReview, /- \[x\] pnpm test tests\/auth\/login\.test\.ts/);
+  assert.match(needsReview, /- \[ \] invalid email shows the error message/);
+
+  // Blocked/Failed minimal reports are never compiled.
+  assert.equal(compileShortReport(short.replace("Completed", "Blocked"), ctx), null);
 });

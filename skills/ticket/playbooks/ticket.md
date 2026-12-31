@@ -21,16 +21,17 @@ Work the steps in order. When a command prints `Run: …`, run that command.
    - The diff audit is by **worker delta since claim**: files already dirty in the tree at claim time that the worker never changed are reported separately and do not count as touches; a pre-existing dirty file the worker did edit does count.
    - Change an existing ticket only with `ticket amend T-12 … --reason "…"` (add `--reopen` while an attempt is active). Retry a `blocked` or `rejected` ticket with `ticket reopen T-12 --reason "…"`. Add a dependency with `ticket amend T-12 --blocked-by T-11 --reason "…"`.
 
-3. **Generate the brief.**
-   - `ticket brief T-12` — for a retry after a failed verify add `--include-failures`; add `--context "…"` for a short parent note, or `--context-file <path>` (or `--context-file -` from stdin) for long notes with stack traces and quotes — no shell quoting involved.
-   - The output has two parts: the worker brief, then `--- parent only (do not paste) ---` with your checklist. **Do not edit, shorten, or paraphrase the worker brief, and never paste the parent-only part.**
+3. **Print the kickoff — exactly two lines.**
+   - `ticket dispatch T-12` prints the subagent's **entire** prompt: one instruction line plus the `worker-brief` command. That output is all you ever write into a spawn prompt.
+   - For a retry after a failed verify add `--include-failures`. For parent context (including scout findings) write it to a file and add `--context-file <path>` — never paste long text yourself.
+   - `ticket brief T-12` still exists as a **preview only** (what the worker will fetch, plus your checklist). Never paste it, never paste `worker.md`, and never copy spec/check text into a prompt: pasting is how the same facts enter contexts repeatedly and drift apart.
    - Exit 3 → read the recovery line (wrong status, open blocker, live lease, or another ticket in flight) and follow it.
 
-4. **Spawn ONE fresh subagent.**
-   - Kickoff = two things only: line 1 `Read <absolute path to skills/ticket/worker.md> before anything else.` then the worker brief verbatim, up to the parent-only marker.
-   - Do not add reading limits ("only read these files", "do not explore") and do not add your own summary. `Start here` is a pointer; the brief already says reading anything in the repo is allowed.
-   - Do not spawn a second worker for this ticket. Do not open or brief another ticket while this one runs. (BETA exception: the parallel lanes below — scouts, slices, verify lanes — are not a second ticket worker; the one worker below remains the sole claim/heartbeat/report actor.)
-   - Keep this parent session across tickets. Never dispatch from memory: `ticket brief` regenerates the brief from `progress/log.jsonl` every time.
+4. **Spawn ONE fresh subagent with exactly the dispatch output.**
+   - The spawn prompt is step 3's two lines, nothing added: no `Read worker.md` line (the first lines of `worker-brief` output are the compact worker constitution, fetched by the worker itself as its first tool call), no summary of yours, no reading limits ("only read these files", "do not explore"). `Start here` is a pointer; the brief already says reading anything in the repo is allowed.
+   - The worker runs `worker-brief` → claims → works → writes the **short** report → `validate` → `report` → one-line reply. The CLI compiles the full owner form (Spec/Commands/tasks) from the frozen ticket at `report` time.
+   - Do not spawn a second worker for this ticket. Do not open or brief another ticket while this one runs. (BETA exception: the parallel lanes below — scouts, slices, verify lanes — are not a second ticket worker; the one worker remains the sole claim/heartbeat/report actor.)
+   - Keep this parent session across tickets. Never dispatch from memory: `ticket dispatch` regenerates the kickoff from `progress/log.jsonl` every time.
 
 5. **Track it while it works.**
    - `ticket list` or `ticket show T-12` shows a compact summary (status, checks, lease, last activity, last failed command name, verify line). `ticket show T-12 --full` adds the report card, amendments and history when you actually need them.
@@ -40,7 +41,7 @@ Work the steps in order. When a command prints `Run: …`, run that command.
    - `blocked` → read the Issues in `ticket show T-12`; fix the blocker, then `ticket reopen T-12 --reason "…"` (or add a dependency with `ticket amend T-12 --blocked-by T-11 --reason "…"`).
 
 6. **Ingest the report (a no-op when the worker already did).**
-   - `ticket report T-12` (add `--by <owner>` only when you need to attribute it explicitly).
+   - The worker writes the **short** form (Status, optional `Done: c1,c2`, Issues, Fix, log pointer). `ticket validate T-12 --lint` checks it against the CLI-compiled full form; `ticket report T-12` compiles that full form into `comp-tickets/T-12.md` and ingests it (add `--by <owner>` only when you need to attribute it explicitly). A worker that wrote the old full form directly is still accepted unchanged.
    - Already ingested → exit 0 "no change"; continue.
    - Exit 2 → the report is malformed and **nothing moved**. Send the diagnostics back to the worker to fix `comp-tickets/T-12.md`, then `validate --lint` and `report` again. After two failed rounds, `ticket reopen T-12 --reason "report malformed twice"` and start over with a fresh worker.
    - Exit 3 → the text was saved under `comp-tickets/orphans/…`; read the recovery line (usually a missing/invalid transition).
@@ -82,7 +83,8 @@ Work the steps in order. When a command prints `Run: …`, run that command.
 
 **Hard rules**
 
-- ONE ticket in flight at a time. `claim`, `brief`, and `next` refuse with exit 3 `busy` while another ticket is `in-progress`, `reported`, or `verified`; the refusal lists the queued todo tickets and how to pick one after the current ticket closes. Never work around that refusal.
+- ONE ticket in flight at a time. `claim`, `brief`, `dispatch`, `worker-brief`, and `next` refuse with exit 3 `busy` while another ticket is `in-progress`, `reported`, or `verified`; the refusal lists the queued todo tickets and how to pick one after the current ticket closes. Never work around that refusal.
+- The spawn prompt is ONLY the two lines from `ticket dispatch`. Never paste `ticket brief`, `worker.md`, the spec, or frozen check text into a subagent prompt, and never hand-write the ticket/report form for the worker — the CLI compiles both from the frozen ticket.
 - The worker writes `comp-tickets/<id>.md`; you never write or hand-edit it. You ingest it with `ticket report` or refuse it.
 - Never weaken a frozen check to make verify pass. `ticket amend` with a reason (and `--reopen` when needed) is the only way to change checks, and it prints the diff.
 - Never hand-edit `progress/` or `comp-tickets/ingested/`. If something looks wrong: `ticket doctor`, then `ticket rebuild`.

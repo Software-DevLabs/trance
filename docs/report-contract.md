@@ -205,6 +205,16 @@ Errors exit 2. Warnings and infos do not block ingestion.
 
 It **never** changes what `Status` means, never replaces `{logs}`, and never invents `Issues` or `Fix` content. If errors remain after `--fix`, the command still exits 2.
 
+## 7b. Short worker report (compiled by the CLI)
+
+Workers normally write only the short form — a title line, `Status:`, an optional `Done: c1,c2` line, `Issues:`, `Fix:`, and a `log:` pointer to `comp-tickets/logs/<id>.log` (or a fenced log block). A report is *short* when it has a valid `Status` and no `Spec:` line.
+
+- `ticket validate` compiles the short form in memory from the frozen ticket (title, `Spec`, `Start here`, frozen `cmd:` checks as `Commands:`, tasks checked per `Status`/`Done:`) and validates the compiled text; the file on disk is unchanged.
+- `ticket report` compiles the same way, writes the full form back to `comp-tickets/<id>.md`, prints `compiled short report to full form …`, then validates and ingests exactly as a full-form report.
+- `Completed` checks every frozen task; `Needs-review` checks only ids listed on `Done:`; `Blocked`/`Failed` shorts are never compiled (minimal shape as-is).
+- A missing `Issues:` compiles to `- none`; a missing `Fix:` stays missing (so `R070` still warns); a `{logs}` placeholder fence compiles to the log pointer, never to invented log content.
+- A full-form report (with `Spec:`) is accepted unchanged — compilation never rewrites it.
+
 ## 8. Validation and ingestion
 
 ### `ticket validate <id> [--file <path>] [--lint] [--fix] [--json]`

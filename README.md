@@ -44,8 +44,10 @@ $T open T-12 --title "login form validation" \
   --done "cmd: node --test tests/auth/login.test.ts" \
   --done "observe: invalid email shows the error message"
 
-$T brief T-12          # paste the worker part into ONE fresh subagent; never paste the parent-only part
-                       # long parent notes: --context-file ctx.txt (or --context-file - from stdin)
+$T dispatch T-12       # prints a 2-line kickoff — the subagent's ENTIRE prompt.
+                       # The worker fetches `ticket worker-brief T-12` itself (spec once,
+                       # no template). Never paste `ticket brief`/worker.md/spec into a prompt.
+                       # Long parent notes / scout findings: --context-file ctx.txt on dispatch
 $T list                # track: lease owner, heartbeat age, last command + exit code, log path
 $T report T-12         # no-op if the worker already ingested its report
 $T verify T-12 --attest c2 --evidence c2=shot.png   # parent only: re-runs frozen cmd checks (or reuses an unchanged worker run), audits the worker delta, stores proof under comp-tickets/logs/T-12.evidence/
@@ -55,7 +57,7 @@ $T next                # same parent session — no context clear between ticket
 
 `ticket open` accepts a hand-picked id or none at all (`ticket open --title …` / `--auto-id` assigns the next free `T-<n>`). `--spec` takes a file spec (hash-pinned) or free text such as a bug report (not pinned; brief says so). `ticket show T-12` is a compact summary; `--full` prints the report card, amendments and history. `ticket verify --attest c2:accept-fail` records "observed failing by parent — accepted" as a distinct state from `attested`.
 
-The worker's side of the loop is in [`skills/ticket/worker.md`](skills/ticket/worker.md): claim first (stop if refused), read anything in the repo, run noisy commands through `ticket run <id> -- <command>`, write `comp-tickets/<id>.md` in the exact shape from the brief, `ticket validate <id> --lint`, `ticket report <id>`, reply with one line.
+The worker's side is in [`skills/ticket/worker.md`](skills/ticket/worker.md) and in its fetched brief: claim first (stop if refused), read anything in the repo, run noisy commands through `ticket run <id> -- <command>`, write the **short** report (Status/Issues/Fix/log pointer — `ticket report` compiles the full owner form from the frozen ticket), `ticket validate <id> --lint`, `ticket report <id>`, reply with one line.
 
 ## The one rule: single flight
 
@@ -68,7 +70,9 @@ The worker's side of the loop is in [`skills/ticket/worker.md`](skills/ticket/wo
 | Command | Actor | Purpose |
 | --- | --- | --- |
 | `open [<id> \| --auto-id] --title … --spec … --start … --done "cmd: …" [--done "observe: …"]… [--touches …] [--commands …] [--blocked-by T-1] [--allow-missing-spec]` | parent | Freeze a ticket brief (`todo`); omitted id / `--auto-id` assigns the next free `T-<n>`; `--spec` may be a file spec (hash-pinned) or free text like a bug report (not pinned) |
-| `brief <id> [--owner …] [--include-failures] [--context "…"] [--context-file <path\|->]` | parent | Render the worker brief + parent-only checklist |
+| `dispatch <id> [--owner …] [--include-failures] [--context "…"] [--context-file <path>]` | parent | Print the 2-line kickoff — the subagent's entire prompt (preferred route) |
+| `worker-brief <id> [--owner …] [--include-failures] [--context …] [--context-file …]` | worker | Worker-only brief fetched by the subagent itself: spec/checks once, short-report form, no parent-only part |
+| `brief <id> [--owner …] [--include-failures] [--context "…"] [--context-file <path\|->]` | parent | Legacy full preview + parent-only checklist — never paste into a spawn prompt |
 | `next` / `list [--status s] [--json]` / `show <id> [--summary] [--full] [--json]` | anyone | Pick the next ticket; inspect state; `show` is a compact summary by default, `--full` adds report card, amendments and history |
 | `claim <id> --by <owner> [--steal [--force] --reason "…"]` | worker | Take the lease (atomic `mkdir`); attempt = previous + 1 |
 | `heartbeat <id> --by <owner> [--note "…"] [--slice <id>]` | worker | Refresh the lease; silent on success (`--slice` is beta lane tagging) |

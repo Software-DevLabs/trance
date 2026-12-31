@@ -1,6 +1,6 @@
 # Brief format
 
-`ticket brief <id>` renders the brief from the frozen ticket in `progress/log.jsonl` — never from memory or from a previous brief. It prints two parts: the **worker brief** and a **parent-only block**. The worker brief is pasted verbatim into one fresh subagent; the parent-only block is for you and is never pasted.
+**Dispatch is the route; `ticket brief` is only a preview.** `ticket dispatch <id>` prints a two-line kickoff — that is the subagent's entire prompt. The worker's first tool call is `ticket worker-brief <id>`, which renders the worker brief from the frozen ticket in `progress/log.jsonl` (never from memory) with each fact exactly once and no report template to copy. `ticket brief <id>` renders the legacy full brief plus a parent-only block for preview; **never paste it** into a spawn prompt.
 
 ## What the command checks first
 
@@ -18,7 +18,7 @@ Options: `--owner <run-id>` (default `run-<id lowercase>-a<attempt+1>`, must mat
 
 With `"betaParallel": true` in `.trance/config.json` (BETA, unconfirmed, default off), the parent-only block gains a line 6 with the beta lane contract (see the Beta section in [`../playbooks/ticket.md`](../playbooks/ticket.md)). The worker brief itself is unchanged.
 
-## Worker brief (paste this)
+## Legacy preview brief (`ticket brief`) — do not paste
 
 The exact output, in order:
 
@@ -41,7 +41,7 @@ After the worker brief the CLI prints:
 
 ```text
 --- parent only (do not paste) ---
-1. Spawn ONE fresh subagent. Its first line: Read <worker.md> before anything else. Then paste the brief above verbatim.
+1. Spawn ONE fresh subagent whose ENTIRE prompt is the 2-line output of: ticket dispatch <id>  (never paste this preview)
 2. Do not brief or claim another ticket until <id> is closed — trance runs one subagent at a time.
 3. While it works, track it with: ticket list   (or: ticket show <id>) — lease heartbeat age, last command and exit code, log path.
 4. If its lease goes stale: ticket reap, then ticket brief <id> (or hand the same brief to a new subagent with: ticket claim <id> --by <owner> --steal --reason "stale lease").
@@ -50,12 +50,13 @@ After the worker brief the CLI prints:
 
 If a ticket was closed earlier in the workspace, a `Last closed <id> (<age> ago). This parent session continues — trust ticket list/show over memory, then ticket next.` line follows.
 
-## How to paste
+## How to dispatch
 
-- **Kickoff = two things only:** line 1 `Read <absolute path to worker.md> before anything else.` (the brief's own first line already is this), then the worker brief verbatim, stopping at `--- parent only (do not paste) ---`.
-- Do **not** edit, shorten, reorder or paraphrase the brief. Do **not** add your own summary, hints, or reading restrictions. The brief is regenerated from the log every time, so a parent that lost the thread still hands over the exact frozen contract.
-- Do **not** paste the parent-only block, and do not spawn a second worker for the same ticket.
-- The CLI paths inside the brief are absolute (runtime + `cli.ts` + `--root <root>`), so the worker can run them from any working directory.
+- **Kickoff = `ticket dispatch <id>` output, nothing else:** two lines (one instruction + the `worker-brief` command). No `Read worker.md` line — the worker brief's first lines are the compact constitution, fetched by the worker itself.
+- Do **not** add your own summary, hints, or reading restrictions, and never paste the preview brief, the spec, or frozen check text: every fact the worker needs is rendered once by `worker-brief` from the frozen ticket.
+- Do not spawn a second worker for the same ticket.
+- The CLI paths inside the dispatch output are absolute (runtime + `cli.ts` + `--root <root>`), so the worker can run them from any working directory.
+- `ticket dispatch` and `ticket worker-brief` accept the same guards as `ticket brief` (exit 3 `busy` / `blockers-open` / `lease-exists` / `overlap` / `invalid-transition`) and the same `--owner`, `--include-failures`, `--context`, `--context-file` options (`dispatch --context-file -` is refused; the worker would read its own stdin).
 
 ## Example (abridged)
 

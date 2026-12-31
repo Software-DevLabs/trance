@@ -60,6 +60,22 @@ Fix :
 .......
 ````
 
+## Short worker form (preferred — the CLI compiles the full form)
+
+Workers write only:
+
+```text
+# <ID> — <title>
+Status: Completed
+Done: c1, c2        (optional; omit on Completed = all done)
+Issues:
+- none
+Fix: <one line>
+log: see comp-tickets/logs/<ID>.log
+```
+
+`ticket validate <id> --lint` validates it against the CLI-compiled full form; `ticket report <id>` writes the compiled full form (title, `Spec`, `Start here`, `Commands`, checked `tasks done` from the frozen checks) back to `comp-tickets/<id>.md` and ingests it. `Blocked`/`Failed` shorts stay minimal as-is. A full-form report written directly is still accepted unchanged. The rules below describe the compiled artifact.
+
 ## Field rules
 
 | Field | Rule |

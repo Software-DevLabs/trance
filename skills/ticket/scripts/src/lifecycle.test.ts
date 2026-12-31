@@ -1062,3 +1062,61 @@ test("BETA parallel lanes: slice tags are opt-in (betaParallel), single-flight u
   // Single-flight still holds with beta on: a second ticket cannot be claimed.
   ok(ticket(ws, ["run", "T-12", "--", "node", "--test", "tests/auth/login.test.mjs"]), "owner run still works");
 });
+
+test("dispatch is a 2-line kickoff; worker fetches its own brief; short report compiles on report", () => {
+  const ws = makeWs();
+  ok(openTicket(ws, "T-12"), "open");
+
+  // The parent's entire prompt: two lines, no worker.md line, no brief body.
+  const dispatch = ok(ticket(ws, ["dispatch", "T-12"]), "dispatch");
+  const dispatchLines = dispatch.trim().split("\n");
+  assert.equal(dispatchLines.length, 2, `dispatch must be exactly 2 lines:\n${dispatch}`);
+  assert.match(dispatchLines[1] ?? "", /worker-brief T-12 --owner run-t-12-a1/);
+  assert.doesNotMatch(dispatch, /worker\.md/);
+  assert.doesNotMatch(dispatch, /parent only/i);
+
+  // The worker fetches its brief itself: spec once, frozen cmd once, no template bulk.
+  const wb = ok(ticket(ws, ["worker-brief", "T-12"]), "worker-brief");
+  assert.match(wb, /CLAIM FIRST/);
+  assert.doesNotMatch(wb, /parent only/);
+  assert.doesNotMatch(wb, /Read .*worker\.md/);
+  assert.equal((wb.match(/Spec:/g) ?? []).length, 1, "spec appears exactly once in worker-brief");
+  assert.equal((wb.match(/node --test tests\/auth\/login\.test\.mjs/g) ?? []).length, 1, "frozen cmd appears exactly once");
+  assert.match(wb, /SHORT form/);
+  assert.match(wb, /Do NOT paste Spec \/ Start here \/ Commands \/ tasks/);
+
+  ok(ticket(ws, ["claim", "T-12", "--by", "run-t-12-a1"]), "claim");
+  // Once claimed, the brief is spent: worker-brief and dispatch refuse.
+  fail(ticket(ws, ["worker-brief", "T-12"]), 3, /invalid-transition/, "worker-brief after claim");
+  ok(openTicket(ws, "T-13", [], "signup form validation"), "open T-13");
+  fail(ticket(ws, ["dispatch", "T-13"]), 3, /busy/, "dispatch while T-12 in flight");
+
+  // Worker writes ONLY the short report; validate compiles in memory,
+  // report writes the full owner form back to comp-tickets/T-12.md.
+  fixLogin(ws);
+  writeReport(
+    ws,
+    "T-12",
+    [
+      "# T-12 — login form validation",
+      "Status: Completed",
+      "Issues:",
+      "- none",
+      "Fix: wired validateEmail regex and tests",
+      "log: see comp-tickets/logs/T-12.log",
+      "",
+    ].join("\n"),
+  );
+  const lint = ok(ticket(ws, ["validate", "T-12", "--lint"]), "validate short report");
+  assert.match(lint, /short report: validated against the CLI-compiled full form/);
+  const reported = ok(ticket(ws, ["report", "T-12"]), "report short");
+  assert.match(reported, /compiled short report to full form/);
+  const compiled = readReport(ws, "T-12");
+  assert.match(compiled, /Spec: docs\/PRD\.md — section "Auth"/);
+  assert.match(compiled, /Commands: node --test tests\/auth\/login\.test\.mjs/);
+  assert.match(compiled, /- \[x\] node --test tests\/auth\/login\.test\.mjs/);
+  assert.match(compiled, /Fix :\nwired validateEmail regex and tests/);
+
+  ok(ticket(ws, ["verify", "T-12", "--attest", "c2"]), "verify");
+  ok(ticket(ws, ["close", "T-12"]), "close");
+});

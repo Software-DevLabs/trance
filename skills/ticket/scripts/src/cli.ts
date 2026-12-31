@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { CliError, guard, integrity, usage } from "./errors.ts";
-import { formatDiagnostic, validateReport, fixReport } from "./parser.ts";
+import { compileShortReport, formatDiagnostic, isShortReport, validateReport, fixReport } from "./parser.ts";
 import { briefHashOf, verifyIdOf } from "./reduce.ts";
 import {
   deriveViews,
@@ -13,6 +13,7 @@ import {
   naturalCompare,
   renderBrief,
   renderIndexMarkdown,
+  renderWorkerBrief,
   statusLabel,
   suggestedOwner,
 } from "./render.ts";
@@ -117,7 +118,13 @@ Lifecycle (parent):
        [--touches "glob,..."] [--commands "cmd"]... [--blocked-by T-1]... [--allow-missing-spec]
        (id omitted or --auto-id assigns the next free T-<n>; --spec may be a file spec (hash-pinned),
         a file: prefix, or free text such as a bug report - free text is not pinned)
+  dispatch <id> [--owner run-...] [--include-failures] [--context "text"] [--context-file <path>]
+       (prints the 2-line kickoff — the parent's ENTIRE prompt for the subagent;
+        the worker then fetches its own brief with worker-brief. Preferred route)
   brief <id> [--owner run-...] [--include-failures] [--context "text"] [--context-file <path|->]
+       (parent preview only — do not paste it; use dispatch)
+  worker-brief <id> [--owner run-...] [--include-failures] [--context ...] [--context-file ...]
+       (worker-only brief fetched by the subagent itself, in tool order)
   next | list [--status <s>] [--json] | show <id> [--summary] [--full] [--json]
   verify <id> [--attest c2[:pass|:accept-fail]]... [--evidence c2=<path>]...
        [--accept-spec-change] [--allow-outside]
@@ -873,6 +880,7 @@ function cmdBrief(root: string, args: readonly string[]): number {
     "include-failures": "bool",
     context: "value",
     "context-file": "value",
+    "for-worker": "bool",
   });
   const id = normalizeTicketId(positional[0]);
   const ws = loadWorkspace(root);
@@ -950,6 +958,21 @@ function cmdBrief(root: string, args: readonly string[]): number {
     }
     extraContext = [contextFlag, fileText.trim()].filter((part) => part !== null && part.trim() !== "").join("\n\n") || null;
   }
+  if (flagBool(flags, "for-worker")) {
+    print(
+      renderWorkerBrief(state, {
+        root,
+        commandPrefix: commandPrefix(root),
+        workerPath: WORKER_PATH,
+        owner,
+        hints: liveHints(ws),
+        failureTail,
+        extraContext,
+        betaParallel: ws.config.betaParallel === true,
+      }),
+    );
+    return 0;
+  }
   const briefText = renderBrief(state, {
     root,
     commandPrefix: commandPrefix(root),
@@ -961,16 +984,85 @@ function cmdBrief(root: string, args: readonly string[]): number {
   });
   print(briefText);
   print("--- parent only (do not paste) ---");
-  print(`1. Spawn ONE fresh subagent. Its first line: Read ${toPosix(WORKER_PATH)} before anything else. Then paste the brief above verbatim.`);
+  print(`1. Spawn ONE fresh subagent whose ENTIRE prompt is the 2-line output of: ticket dispatch ${id}  (the worker fetches ticket worker-brief ${id} itself — never paste this preview, worker.md, the spec, or check text into a spawn prompt).`);
   print(`2. Do not brief or claim another ticket until ${id} is closed — trance runs one subagent at a time.`);
   print(`3. While it works, track it with: ticket list   (or: ticket show ${id}) — lease heartbeat age, last command and exit code, log path.`);
-  print(`4. If its lease goes stale: ticket reap, then ticket brief ${id} (or hand the same brief to a new subagent with: ticket claim ${id} --by ${owner} --steal --reason "stale lease").`);
+  print(`4. If its lease goes stale: ticket reap, then ticket dispatch ${id} for a fresh worker (or hand the same ticket to a new subagent with: ticket claim ${id} --by ${owner} --steal --reason "stale lease").`);
   print(`5. When it returns: ticket verify ${id}${observeAttestHint(state.brief)}  →  ticket close ${id}  →  ticket next (same parent session)`);
   if (ws.config.betaParallel === true) {
     print(`6. BETA parallel lanes (UNCONFIRMED, opt-in): before spawning, declare each lane's id/role, write surface (none | evidence | own slices under the one lease owner), aggregation rule, and stuck-after runtime; spawn one wave in a single message where the platform supports it. Scouts are read-only (write nothing; fold findings in via --context-file). Slice lanes run commands only as ticket run ${id} --slice <id> -- ... under this lease — they never claim, heartbeat, report, attest, or close. Verify lanes only produce evidence files you attach with --evidence. Parallel tickets and parallel arena attempts are NOT beta.`);
   }
   const reminder = lastClosedReminder(ws);
   if (reminder) print(reminder);
+  return 0;
+}
+
+/**
+ * The parent's ENTIRE prompt for the fresh subagent: two lines. The worker
+ * fetches its own brief (ticket worker-brief) as its first tool call, so the
+ * spec/checks enter the worker's context exactly once and never pass through
+ * the parent's context or prompt at all.
+ */
+function cmdDispatch(root: string, args: readonly string[]): number {
+  const { flags, positional } = parseFlags(args, {
+    owner: "value",
+    "include-failures": "bool",
+    context: "value",
+    "context-file": "value",
+  });
+  const id = normalizeTicketId(positional[0]);
+  const ws = loadWorkspace(root);
+  const state = requireTicket(ws.states, id);
+  if (state.status !== "todo") {
+    throw guard("invalid-transition", `cannot dispatch ${id} while status is "${state.status}"`, briefRecovery(ws, state));
+  }
+  const active = otherInFlight(ws, id);
+  if (active.length > 0) throw inFlightError(ws, active[0] as TicketState, id);
+  const open = blockOpen(state, ws.states);
+  if (open.length > 0) {
+    throw guard(
+      "blockers-open",
+      `${id} is blocked by ${open.join(", ")} (not done yet)`,
+      `Finish ${open.join(", ")} first; or remove the dependency: ticket amend ${id} --remove-blocked-by ${open[0]} --reason "..."`,
+    );
+  }
+  if (leaseDirExists(root, id)) {
+    throw guard(
+      "lease-exists",
+      `a lease directory exists for ${id} even though the ticket is todo (leftover from an interrupted run)`,
+      `ticket reap, then ticket dispatch ${id}`,
+    );
+  }
+  const overlap = findOverlap(state.brief.touches, mainTreeInProgress(ws, id));
+  if (overlap) {
+    throw guard(
+      "overlap",
+      `overlap: ${id} and ${overlap.id} both touch ${overlap.a} / ${overlap.b}`,
+      `One ticket at a time: finish ${overlap.id} first (or ticket reap if its lease is dead)`,
+    );
+  }
+  const ownerRaw = flagString(flags, "owner");
+  const owner = ownerRaw !== null ? ownerRaw.trim() : suggestedOwner(id, state.attempt + 1);
+  if (!/^[A-Za-z0-9._:-]{2,64}$/.test(owner)) {
+    throw usage(`invalid --owner "${ownerRaw ?? ""}"`, `Use a short run id like ${suggestedOwner(id, state.attempt + 1)}`);
+  }
+  const parts: string[] = [`worker-brief ${id} --owner ${owner}`];
+  if (flagBool(flags, "include-failures")) parts.push("--include-failures");
+  const contextFile = flagString(flags, "context-file");
+  if (contextFile !== null) {
+    if (contextFile === "-") {
+      throw usage(`dispatch --context-file cannot be "-" (the worker would read its stdin)`, `Write the context to a file and pass its path: ticket dispatch ${id} --context-file <path>`);
+    }
+    const contextPath = resolve(process.cwd(), contextFile);
+    if (!existsSync(contextPath)) {
+      throw usage(`--context-file not found: ${contextFile}`, `Write the parent context to a file first (e.g. under .trance/scouts/), then: ticket dispatch ${id} --context-file <path>`);
+    }
+    parts.push(`--context-file ${quoteArg(toPosix(contextPath))}`);
+  }
+  const contextFlag = flagString(flags, "context");
+  if (contextFlag !== null && contextFlag.trim() !== "") parts.push(`--context ${quoteArg(contextFlag)}`);
+  print(`Ticket ${id}. Run the next line first, then follow its output exactly in order. Do not edit any file before claiming.`);
+  print(`${commandPrefix(root)} ${parts.join(" ")}`);
   return 0;
 }
 
@@ -1258,6 +1350,19 @@ function validationContext(ws: LoadedWorkspace, state: TicketState, strict: bool
   };
 }
 
+/** Short worker report -> full owner form compiled from the frozen ticket (see parser.ts). */
+function compileIfShort(text: string, state: TicketState): string {
+  if (!isShortReport(text)) return text;
+  const compiled = compileShortReport(text, {
+    ticketId: state.id,
+    title: state.brief.title,
+    spec: state.brief.spec,
+    startHere: state.brief.startHere,
+    checks: state.brief.doneWhen,
+  });
+  return compiled ?? text;
+}
+
 function reportFilePath(root: string, id: string): string {
   return join(root, "comp-tickets", `${id}.md`);
 }
@@ -1305,7 +1410,7 @@ function cmdValidate(root: string, args: readonly string[]): number {
       "report-missing",
       `report file not found: ${display}`,
       2,
-      `Write comp-tickets/${id}.md in the exact shape shown by ticket brief ${id}, then run: ticket validate ${id} --lint`,
+      `Write the SHORT report to comp-tickets/${id}.md (see ticket worker-brief ${id}; ticket report compiles the full form), then run: ticket validate ${id} --lint`,
     );
   }
   let text = readFileSync(path, "utf8");
@@ -1319,6 +1424,9 @@ function cmdValidate(root: string, args: readonly string[]): number {
       fixed = true;
     }
   }
+  const compiledText = compileIfShort(text, state);
+  const wasShortReport = compiledText !== text;
+  text = compiledText;
   const validation = validateReport(text, validationContext(ws, state, flagBool(flags, "lint")));
   const { diagnostics, errorCount, warningCount, report } = validation;
   if (flagBool(flags, "json")) {
@@ -1351,6 +1459,7 @@ function cmdValidate(root: string, args: readonly string[]): number {
     return 2;
   }
   print(`valid: ${id} — 0 errors, ${warningCount} warning(s)`);
+  if (wasShortReport) print(`short report: validated against the CLI-compiled full form — ticket report ${id} writes it to comp-tickets/${id}.md`);
   if (state.status === "in-progress") {
     print(`Next: ticket report ${id}`);
   } else if (state.status === "reported" || state.status === "verified") {
@@ -1429,7 +1538,7 @@ function cmdReport(root: string, args: readonly string[]): number {
       "report-missing",
       `comp-tickets/${id}.md does not exist — nothing to ingest`,
       2,
-      `Write the report to comp-tickets/${id}.md in the exact shape from ticket brief ${id}, then run: ticket report ${id}`,
+      `Write the SHORT report to comp-tickets/${id}.md (see ticket worker-brief ${id}), then run: ticket report ${id}`,
     );
   }
   let text = readFileSync(path, "utf8");
@@ -1455,6 +1564,15 @@ function cmdReport(root: string, args: readonly string[]): number {
     );
   }
   const state = stateMaybe;
+
+  // Short worker report: compile the full owner form from the frozen ticket
+  // and write it back, so comp-tickets/<id>.md always holds the exact form.
+  const compiledText = compileIfShort(text, state);
+  if (compiledText !== text) {
+    text = compiledText;
+    writeAtomic(path, text);
+    print(`compiled short report to full form in comp-tickets/${id}.md (Spec/Commands/tasks filled from the frozen ticket)`);
+  }
 
   // Validate before touching state: a malformed report never moves the ticket.
   const validation = validateReport(text, validationContext(ws, state, false));
@@ -2927,6 +3045,10 @@ async function main(rawArgv: readonly string[]): Promise<number> {
     }
     case "brief":
       return cmdBrief(root, args);
+    case "worker-brief":
+      return cmdBrief(root, [...args, "--for-worker"]);
+    case "dispatch":
+      return cmdDispatch(root, args);
     case "claim":
       return cmdClaim(root, args);
     case "heartbeat":

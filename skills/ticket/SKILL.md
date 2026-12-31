@@ -26,7 +26,8 @@ The CLI needs Bun or Node.js ≥ 22.18 on `PATH`. It finds the project from `--r
 
 ## What the parent may and may not do
 
-- You (the parent) plan, open tickets, generate briefs, spawn the worker, track, ingest, verify, close, reopen, amend, reject, reap. You never implement the ticket yourself while a worker owns it.
+- You (the parent) plan, open tickets, spawn the worker, track, ingest, verify, close, reopen, amend, reject, reap. You never implement the ticket yourself while a worker owns it.
+- Your spawn prompt is **exactly** the two lines from `ticket dispatch <id>`. Never paste `ticket brief`, `worker.md`, the spec, or frozen check text into a subagent prompt, and never hand-write the ticket/report form — the worker fetches `ticket worker-brief <id>` itself, writes the short report, and the CLI compiles both forms from the frozen ticket.
 - The worker writes `comp-tickets/<id>.md`. You never write or hand-edit it; you ingest it with `ticket report <id>` or refuse it with diagnostics.
 - `ticket verify <id>` is yours alone. Attest an `observe:` check only after you confirmed it with your own eyes.
 - Never weaken a frozen check to make verify pass. `ticket amend <id> … --reason "…"` (plus `--reopen` while an attempt is active) is the only way to change a brief, and it prints the check diff.

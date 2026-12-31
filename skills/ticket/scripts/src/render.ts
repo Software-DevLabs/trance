@@ -218,6 +218,7 @@ export interface BriefRenderOptions {
   readonly failureTail?: string | null;
   readonly extraContext?: string | null;
   readonly parallelNote?: boolean;
+  readonly betaParallel?: boolean;
 }
 
 export function renderBrief(state: TicketState, options: BriefRenderOptions): string {
@@ -271,6 +272,70 @@ export function renderBrief(state: TicketState, options: BriefRenderOptions): st
     "If you cannot finish: write Status: Blocked with one \"- reason\" line under Issues and run steps 1-2. Do not leave a report unwritten.",
     "Do not edit progress/ files, the ticket file, or frozen checks. Do not run ticket verify, close, amend, reopen, or steal.",
     "Report progress while you work: add --note \"...\" to heartbeat (or rely on ticket run, which heartbeats automatically).",
+    "",
+  );
+  return lines.join("\n");
+}
+
+/**
+ * Worker-only brief, fetched by the subagent itself (`ticket worker-brief`).
+ * Deliberately NOT the parent brief: no Spec/Commands/tasks duplication,
+ * no report template to copy verbatim — the short report is compiled by the
+ * CLI from the frozen ticket. Each fact appears exactly once.
+ */
+export function renderWorkerBrief(state: TicketState, options: BriefRenderOptions): string {
+  const brief = state.brief;
+  const cmd = options.commandPrefix;
+  const lines: string[] = [
+    `You are the worker for exactly one ticket. This brief replaces worker.md — follow it in order; do not go looking for other instructions first.`,
+    `1. CLAIM FIRST:  ${cmd} claim ${brief.id} --by ${options.owner}`,
+    "   If claim is refused: STOP. Edit nothing. Reply with the refusal message only.",
+    `2. Read the spec below and anything else you need in this repo. Reading is never limited; Start here is a starting point, not a boundary.`,
+    `3. Do only this ticket. Never weaken a frozen check: if one is wrong or impossible, say so under Issues with Status Needs-review or Blocked. Never run verify, close, reject, reopen, amend, reap, rebuild, or claim --steal unless this brief says so. No commits or pushes unless this brief says so.`,
+    `4. Run noisy commands through:  ${cmd} run ${brief.id} -- <command>   (full output goes to comp-tickets/logs/${brief.id}.log; prints one line or a short tail). While waiting on long work:  ${cmd} heartbeat ${brief.id} --by ${options.owner} --note "..."`,
+  ];
+  if (options.betaParallel === true) {
+    lines.push(`   BETA slices: if your kickoff assigned a slice, tag its runs/heartbeats with --slice <id>. Slices never claim, report, verify, or close.`);
+  }
+  lines.push(
+    "",
+    `## Ticket ${brief.id} — ${brief.title}`,
+    `Goal: ${brief.title}`,
+    `Spec: ${brief.spec}   ${brief.specSha256 ? "(read it; hash-pinned at open)" : brief.specPath ? "(read it; not pinned - spec file was missing at open)" : "(free-text spec - not a file, no hash pin)"}`,
+    `Start here: ${brief.startHere.join(", ")}`,
+    "",
+    "## Done when (frozen — do not edit, do not weaken)",
+    ...brief.doneWhen.map((check) => `- [ ] ${check.checkId} (${check.kind}): ${check.text}`),
+    "",
+    "## Commands",
+    `Run every cmd: check above exactly through  ${cmd} run ${brief.id} -- <command>  (copy the command text from Done-when; they are intentionally not repeated here).`,
+  );
+  if (options.extraContext && options.extraContext.trim() !== "") {
+    lines.push("", "## Parent context", maskSecrets(options.extraContext.trim()));
+  }
+  if (brief.blockedBy.length > 0) {
+    lines.push("", `Blocked by (must be done before claiming): ${brief.blockedBy.join(", ")}`);
+  }
+  if (options.failureTail && options.failureTail.trim() !== "") {
+    lines.push("", "## Previous verification failure (tail)", "```text", maskSecrets(options.failureTail.trimEnd()), "```");
+  }
+  lines.push(
+    "",
+    `## Report — write the SHORT form to comp-tickets/${brief.id}.md; ticket report compiles the full form from the frozen ticket`,
+    `# ${brief.id} — ${brief.title}`,
+    "Status: Completed",
+    "Done: c1, c2   (optional; omit on Completed = all done; list only truly-done checks otherwise)",
+    "Issues:",
+    "- none",
+    "Fix: <one line on what changed>",
+    `log: see comp-tickets/logs/${brief.id}.log   (or replace this line with a fenced log block of <= 15 decisive lines)`,
+    "Do NOT paste Spec / Start here / Commands / tasks into the report — the CLI compiles them from the frozen ticket.",
+    "",
+    "## Before you return",
+    `1. ${cmd} validate ${brief.id} --lint      # fix every error it prints, repeat until exit 0`,
+    `2. ${cmd} report ${brief.id}               # must exit 0 (the full form is compiled into comp-tickets/${brief.id}.md here)`,
+    `3. Reply with one line: "${brief.id} <Status> (attempt ${state.attempt + 1}, rev N)".`,
+    "If you cannot finish: Status: Blocked, one \"- reason\" line under Issues, still run steps 1-2. Never leave without a report; never claim something works if you did not run it.",
     "",
   );
   return lines.join("\n");

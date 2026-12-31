@@ -1,7 +1,7 @@
 {
   "name": "trance",
   "displayName": "trance",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Ticket factory for coding agents. One ticket, one fresh subagent, one verified completion report.",
   "license": "MIT",
   "keywords": [

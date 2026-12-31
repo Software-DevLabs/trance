@@ -128,6 +128,127 @@ function checkMatchesTask(check: DoneWhenCheck, taskText: string): { matched: bo
   return { matched: false, exact: false };
 }
 
+export interface ShortReportContext {
+  readonly ticketId: string;
+  readonly title: string;
+  readonly spec: string;
+  readonly startHere: readonly string[];
+  readonly checks: readonly DoneWhenCheck[];
+}
+
+/**
+ * Short worker report: the worker writes only Status (+ optional Done: c1,c2),
+ * Issues, Fix, and a log pointer/fence. The CLI compiles the frozen fields
+ * (title, Spec, Start here, Commands, tasks) from the ticket itself — the
+ * worker never re-pastes the spec or the frozen commands (cost + drift).
+ */
+export function isShortReport(text: string): boolean {
+  const lines = splitLogicalLines(text);
+  let hasStatus = false;
+  for (const raw of lines) {
+    if (SPEC_RE.test(raw)) return false;
+    const match = STATUS_RE.exec(raw);
+    if (match && normalizeStatus(match[1] ?? "") !== null) hasStatus = true;
+  }
+  return hasStatus;
+}
+
+export function compileShortReport(text: string, ctx: ShortReportContext): string | null {
+  const lines = splitLogicalLines(text);
+  let status: ReportStatus | null = null;
+  const doneIds = new Set<string>();
+  const issues: string[] = [];
+  const fixParts: string[] = [];
+  let logFence: string[] | null = null;
+  let section: "none" | "issues" | "fix" = "none";
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i] ?? "";
+    let match: RegExpExecArray | null;
+    if (logFence !== null) {
+      if (FENCE_CLOSE_RE.test(raw)) {
+        section = "none";
+        continue;
+      }
+      logFence.push(raw);
+      continue;
+    }
+    if (FENCE_OPEN_RE.test(raw)) {
+      logFence = [];
+      section = "none";
+      continue;
+    }
+    if ((match = STATUS_RE.exec(raw))) {
+      status = normalizeStatus(match[1] ?? "");
+      section = "none";
+      continue;
+    }
+    const doneMatch = /^\s*done\s*:\s*(.*?)\s*$/i.exec(raw);
+    if (doneMatch) {
+      for (const token of (doneMatch[1] ?? "").split(/[,\s]+/)) {
+        if (/^c\d+$/i.test(token)) doneIds.add(`c${token.slice(1)}`);
+      }
+      section = "none";
+      continue;
+    }
+    if ((match = ISSUES_RE.exec(raw)) || ISSUES_BARE_RE.test(raw)) {
+      const inline = match ? (match[1] ?? "").trim() : "";
+      if (inline !== "") issues.push(inline);
+      section = "issues";
+      continue;
+    }
+    if ((match = FIX_RE.exec(raw)) || FIX_BARE_RE.test(raw)) {
+      const inline = match ? (match[1] ?? "").trim() : "";
+      if (inline !== "") fixParts.push(inline);
+      section = "fix";
+      continue;
+    }
+    if (LOG_HEADER_RE.test(raw) || LOG_COLON_RE.test(raw) || LOG_INLINE_RE.test(raw) || LOG_FENCE_OPEN_RE.test(raw)) {
+      section = "none";
+      continue;
+    }
+    const trimmed = raw.trim();
+    if (trimmed === "") continue;
+    if (section === "issues") issues.push(trimmed);
+    else if (section === "fix") fixParts.push(trimmed);
+  }
+  if (status === null || status === "Blocked" || status === "Failed") return null;
+
+  const cmdChecks = ctx.checks.filter((check) => check.kind === "cmd");
+  const commands = cmdChecks.length > 0 ? cmdChecks.map((check) => check.text).join(" ; ") : "(none — observe-only ticket)";
+  const taskLines = ctx.checks.map(
+    (check) => `- [${status === "Completed" || doneIds.has(check.checkId) ? "x" : " "}] ${check.text}`,
+  );
+  const issueLines =
+    issues.length > 0
+      ? issues.map((issue) => (issue.startsWith("-") ? issue : `- ${issue}`))
+      : ["- none"];
+  const fix = fixParts.join(" ").trim();
+
+  const logLines: string[] = ["log:"];
+  if (logFence !== null && logFence.join("\n").trim() !== "" && logFence.join("\n").trim() !== "{logs}") {
+    logLines.push("```text", ...logFence, "```");
+  } else {
+    logLines.push(`see comp-tickets/logs/${ctx.ticketId}.log`);
+  }
+
+  const out: string[] = [
+    `# ${ctx.ticketId} — ${ctx.title}`,
+    `Status: ${status}`,
+    `Spec: ${ctx.spec}`,
+    `Start here: ${ctx.startHere.join(", ") || "—"}`,
+    `Commands: ${commands}`,
+    "tasks done :",
+    ...taskLines,
+    "",
+    "Issues :",
+    ...issueLines,
+    "",
+    ...logLines,
+  ];
+  if (fix !== "") out.push("", "Fix :", fix);
+  return `${out.join("\n")}\n`;
+}
+
 export function validateReport(text: string, ctx: ValidateContext = {}): ValidationResult {
   const lines = splitLogicalLines(text);
   const diagnostics: Diagnostic[] = [];
