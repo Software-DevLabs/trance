@@ -85,6 +85,15 @@ test("names-only view is token-cheap; one stage carries one compact line per ele
   assert.match(stage3, /el_0003 text \[76,68 300x22\] "Welcome back" 18px bold #fafafa left/);
 });
 
+test("compact lines drop x,y coordinates and keep size (agents are weak at exact pixels)", () => {
+  const design = parseDesignJson(JSON.stringify(FIXTURE));
+  const compact = formatStages(design, { stageOnly: 2, compact: true });
+  assert.match(compact, /el_0002 card \[640x360\] fill #141414/);
+  assert.doesNotMatch(compact, /56,48/);
+  const full = formatStages(design, { stageOnly: 2 });
+  assert.match(full, /\[56,48 640x360\]/);
+});
+
 test("elementLine includes layout and padding when present", () => {
   const design = parseDesignJson(JSON.stringify(FIXTURE));
   const root = design.elements[0]!;

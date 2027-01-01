@@ -121,7 +121,7 @@ function hexOf(value: unknown): string | null {
   return str(value);
 }
 
-export function elementLine(el: RawElement): string {
+export function elementLine(el: RawElement, options: { readonly compact?: boolean } = {}): string {
   const parts: string[] = [elementId(el), elementType(el)];
   const b = el.bounds;
   const bx = num(b?.x);
@@ -129,7 +129,9 @@ export function elementLine(el: RawElement): string {
   const bw = num(b?.width);
   const bh = num(b?.height);
   if (bx !== null && by !== null && bw !== null && bh !== null) {
-    parts.push(`[${Math.round(bx)},${Math.round(by)} ${Math.round(bw)}x${Math.round(bh)}]`);
+    // Compact drops x,y: agents are unreliable with exact pixel coordinates
+    // and layout intent lives in size/gap/padding; position comes from flow.
+    parts.push(options.compact === true ? `[${Math.round(bw)}x${Math.round(bh)}]` : `[${Math.round(bx)},${Math.round(by)} ${Math.round(bw)}x${Math.round(bh)}]`);
   }
   const style = el.style ?? {};
   const fill = hexOf(style["background_color"]);
@@ -233,6 +235,7 @@ export interface FormatStagesOptions {
   readonly stageOnly?: number | null;
   readonly namesOnly?: boolean;
   readonly format?: "text" | "json";
+  readonly compact?: boolean;
 }
 
 export function formatStages(design: ParsedDesign, options: FormatStagesOptions = {}): string {
@@ -265,7 +268,7 @@ export function formatStages(design: ParsedDesign, options: FormatStagesOptions 
     if (options.stageOnly != null && stage.stage !== options.stageOnly) continue;
     lines.push(`Stage ${stage.stage}/${total} (${stage.elements.length} elements)`);
     if (options.namesOnly !== true) {
-      for (const el of stage.elements) lines.push(elementLine(el));
+      for (const el of stage.elements) lines.push(elementLine(el, { compact: options.compact === true }));
     }
   }
   if (options.stageOnly != null && !stages.some((s) => s.stage === options.stageOnly)) {

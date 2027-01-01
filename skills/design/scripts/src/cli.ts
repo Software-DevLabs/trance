@@ -20,7 +20,7 @@ const HELP = `trance design — design reconstruction CLI (v${VERSION})
 
 Usage:
   design measure <image.png|image.jpg> [--json design.json] [--overlay measured.png] [--ocr]
-  design stages <design.json> [--stage <n>] [--names] [--format text|json] [--out <file>]
+  design stages <design.json> [--stage <n>] [--names] [--compact] [--format text|json] [--out <file>]
   design element <design.json> <element-id>
 
 measure: TS port of measure.py (same pipeline). Output JSON has every null
@@ -122,6 +122,7 @@ function cmdStages(args: readonly string[]): number {
     stageOnly,
     namesOnly: flags.get("names") === true,
     format: formatRaw,
+    compact: flags.get("compact") === true,
   });
   const out = flagValue(flags, "out");
   if (out !== null) {

@@ -22,7 +22,7 @@ el_0007 card [120,340 360x180] fill #141414 r14 border #2a2a2a 1px pad 20/20/20/
 el_0012 text [140,360 200x22] "Welcome back" 18px bold #fafafa left
 ```
 
-- `[x,y wxh]` — measured bounds in source-image pixels.
+- `[x,y wxh]` — measured bounds in source-image pixels. Treat them as approximate layout intent (size, gap, padding), not exact targets: agents are demonstrably unreliable with precise numeric coordinates. `--compact` drops `x,y` and keeps `[wxh]` when position comes from flow anyway — use it by default on dense screens.
 - `fill` / `r<radius>` / `border <hex> <w>px` / `shadow` — style, only when measured.
 - `"<sample>"` + `<px>px` + weight + text color + align — typography, only when measured (samples need `--ocr`).
 - `pad t/r/b/l` — padding from the parent edge to the children box.
