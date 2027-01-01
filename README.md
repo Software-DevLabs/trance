@@ -2,7 +2,7 @@
 
 Ticket factory for coding agents. One ticket, one fresh subagent, one verified completion report.
 
-`trance` is a plugin with one skill, `/ticket`, backed by a real CLI. The parent agent opens a ticket with frozen "Done when" checks, generates a brief, dispatches **one** fresh subagent, tracks it while it works, ingests its fixed-form report from `comp-tickets/<ticket-id>.md`, re-runs the frozen checks itself, closes the ticket on exactly what it verified, and only then starts the next ticket in the same parent session.
+`trance` is a plugin with two skills, `/ticket` and `/design`, backed by real CLIs. The parent agent opens a ticket with frozen "Done when" checks, prints a 2-line dispatch kickoff, sends **one** fresh subagent (which fetches its own brief), tracks it while it works, compiles and ingests its report, re-runs the frozen checks itself, closes the ticket on exactly what it verified, and only then starts the next ticket in the same parent session.
 
 The point is not the prompt — it is the separation between claim and fact:
 
@@ -16,8 +16,8 @@ Parent mistakes — forgetting to open a ticket, dispatching two workers, skippi
 
 ## Requirements
 
-- **Bun** or **Node.js ≥ 22.18** on `PATH`. The CLI is TypeScript run directly by the runtime; it has **zero runtime dependencies** (Node built-ins only). `typescript` and `@types/node` are dev dependencies for type-checking only.
-- On Windows, `skills/ticket/scripts/ticket.cmd`; on Git Bash, macOS and Linux, the POSIX `#!/bin/sh` shim `skills/ticket/scripts/ticket`.
+- **Bun** or **Node.js ≥ 22.18** on `PATH`. The ticket CLI is TypeScript run directly by the runtime with **zero runtime dependencies** (Node built-ins only). The design CLI additionally needs `npm install` once in `skills/design/scripts/` (`pngjs` + `jpeg-js`, pure JS). `typescript` and `@types/node` are dev dependencies for type-checking only.
+- On Windows, `skills/ticket/scripts/ticket.cmd`; on Git Bash, macOS and Linux, the POSIX `#!/bin/sh` shim `skills/ticket/scripts/ticket`. The design shims are `skills/design/scripts/design.cmd` / `skills/design/scripts/design`.
 
 ## Install
 
@@ -58,6 +58,20 @@ $T next                # same parent session — no context clear between ticket
 `ticket open` accepts a hand-picked id or none at all (`ticket open --title …` / `--auto-id` assigns the next free `T-<n>`). `--spec` takes a file spec (hash-pinned) or free text such as a bug report (not pinned; brief says so). `ticket show T-12` is a compact summary; `--full` prints the report card, amendments and history. `ticket verify --attest c2:accept-fail` records "observed failing by parent — accepted" as a distinct state from `attested`.
 
 The worker's side is in [`skills/ticket/worker.md`](skills/ticket/worker.md) and in its fetched brief: claim first (stop if refused), read anything in the repo, run noisy commands through `ticket run <id> -- <command>`, write the **short** report (Status/Issues/Fix/log pointer — `ticket report` compiles the full owner form from the frozen ticket), `ticket validate <id> --lint`, `ticket report <id>`, reply with one line.
+
+## The `/design` playbook
+
+Rebuild a UI from a screenshot image without the agent ever reading raw measurement JSON. `measure.py` (kept in `skills/design/resources/`) was ported to TypeScript with the same pipeline (quantized surfaces, bordered rectangles, text contours, icons, hierarchy, style/typography sampling); the TS output strips every `null` so the JSON stays small.
+
+```sh
+D="sh /abs/path/to/trance/skills/design/scripts/design"   # one-time: npm install in skills/design/scripts/
+$D measure shot.png --json design.json        # image -> compact measurement
+$D stages design.json --names                 # the stage chain (depth = stage)
+$D stages design.json --stage 2               # build this stage only
+$D element design.json el_0007                # full detail for one element, on demand
+```
+
+The agent works the chain stage by stage — containers first, leaves last — screenshotting its own build at the source size and re-measuring per stage. Design rules live in [`skills/design/references/DESIGN.md`](skills/design/references/DESIGN.md); the chain is [`skills/design/playbooks/design.md`](skills/design/playbooks/design.md).
 
 ## The one rule: single flight
 

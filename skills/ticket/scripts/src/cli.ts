@@ -92,7 +92,7 @@ import {
 const CLI_PATH = fileURLToPath(import.meta.url);
 const TICKET_SKILL_DIR = resolve(dirname(CLI_PATH), "..", "..");
 const WORKER_PATH = resolve(TICKET_SKILL_DIR, "worker.md");
-const VERSION = "0.1.0";
+const VERSION = "0.3.0";
 const ALL_STATUSES: readonly TicketStatus[] = [
   "todo",
   "in-progress",

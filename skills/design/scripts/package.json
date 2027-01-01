@@ -1,0 +1,23 @@
+{
+  "name": "trance-design-cli",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "TypeScript port of measure.py (design reconstruction) + stages tool for the /design playbook. Runtime deps: pngjs (PNG), jpeg-js (JPEG). OCR via tesseract.js is optional (--ocr).",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test src/design.test.ts src/stages.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "smoke": "node src/cli.ts --help"
+  },
+  "dependencies": {
+    "jpeg-js": "^0.4.4",
+    "pngjs": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

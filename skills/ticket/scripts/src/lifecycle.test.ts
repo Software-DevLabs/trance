@@ -889,7 +889,7 @@ test("cli spelling tolerance, --root independence and the ticket shim", () => {
     ? spawnSync("cmd.exe", ["/c", shim, "--version"], { cwd: tmpdir(), encoding: "utf8", windowsHide: true })
     : spawnSync(shim, ["--version"], { cwd: tmpdir(), encoding: "utf8" });
   assert.equal(shimRun.status, 0, `shim failed: ${shimRun.stderr ?? ""}`);
-  assert.equal((shimRun.stdout ?? "").trim(), "0.1.0");
+  assert.equal((shimRun.stdout ?? "").trim(), "0.3.0");
   assert.match(listed2, /"id": "T-12"/);
 });
 

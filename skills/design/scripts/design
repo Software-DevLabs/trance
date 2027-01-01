@@ -1,0 +1,32 @@
+#!/bin/sh
+# trance design shim: runs the TypeScript CLI with bun (preferred) or node >= 22.18.
+# Works from any cwd. Needs the design scripts' node_modules (pngjs, jpeg-js):
+# run `npm install` in this scripts folder once.
+set -eu
+
+SELF=$0
+if command -v readlink >/dev/null 2>&1; then
+  RESOLVED=$(readlink -f "$SELF" 2>/dev/null || true)
+  if [ -n "$RESOLVED" ]; then
+    SELF=$RESOLVED
+  fi
+fi
+DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)
+CLI="$DIR/src/cli.ts"
+
+if command -v bun >/dev/null 2>&1; then
+  exec bun "$CLI" "$@"
+fi
+
+if command -v node >/dev/null 2>&1; then
+  MAJOR=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+  MINOR=$(node -p 'process.versions.node.split(".")[1]' 2>/dev/null || echo 0)
+  if [ "${MAJOR:-0}" -gt 22 ] || { [ "${MAJOR:-0}" -eq 22 ] && [ "${MINOR:-0}" -ge 18 ]; }; then
+    exec node "$CLI" "$@"
+  fi
+  echo "error[no-runtime]: node $MAJOR.$MINOR is too old; trance design needs node >= 22.18 or bun" >&2
+  exit 1
+fi
+
+echo "error[no-runtime]: trance design needs bun or node >= 22.18 on PATH" >&2
+exit 1
